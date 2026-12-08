@@ -38,3 +38,7 @@ noctalia msg plugin ishan0121/wallpaper-deck:service all apply <datei>
 ```
 
 Klappt das nicht, wird bei Bildern `noctalia msg wallpaper-set <datei>` genommen. Wer etwas anderes nutzt, passt `apply()` in `src/main.rs` an.
+
+## Lizenz
+
+GPL-3.0-or-later, siehe [LICENSE](LICENSE).
