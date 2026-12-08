@@ -1,6 +1,6 @@
-// wallswitch: minimalistischer Wallpaper-Wechsler für X11.
-// Mausrad/Pfeiltasten = auswählen, Leertaste = setzen, Enter = setzen + schließen, Esc/q/Rechtsklick = schließen.
-// Gesetzt wird über das Wallpaper-Deck-Plugin von Xoctalia (Bilder nativ, Videos über vxwall).
+// wallswitch: minimalist wallpaper switcher for X11.
+// Mouse wheel/arrow keys = select, Space = set, Enter = set + close, Esc/q/right click = close.
+// Wallpapers are applied through Xoctalia's Wallpaper Deck plugin (images natively, videos via mpvpaper).
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -22,14 +22,14 @@ use x11rb::wrapper::ConnectionExt as _;
 const IMAGE_EXT: &[&str] = &["jpg", "jpeg", "png", "webp"];
 const VIDEO_EXT: &[&str] = &["mp4", "webm", "mkv", "mov"];
 const DECK: &str = "ishan0121/wallpaper-deck:service";
-const BG: u32 = 0xB0000000; // vormultipliziertes Schwarz, ~70 % deckend
+const BG: u32 = 0xB0000000; // premultiplied black, ~70 % opaque
 
 struct Item {
     path: PathBuf,
     video: bool,
 }
 
-// ── Wallpaper finden ──────────────────────────────────────────────────────────
+// ── Finding wallpapers ────────────────────────────────────────────────────────
 
 fn ext_of(p: &Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
@@ -63,11 +63,11 @@ fn msg_bin() -> &'static str {
     }
 }
 
-// Aktuelles Wallpaper: laufendes Video (video.json des Decks), sonst Xoctalias Bild.
+// Current wallpaper: the running video (the deck's video.json), otherwise Xoctalia's image.
 fn current_wallpaper(home: &Path, msg: &str) -> Option<PathBuf> {
     let state = env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or(home.join(".local/state"));
     if let Ok(s) = fs::read_to_string(state.join("xoctalia/plugins/data/ishan0121/wallpaper-deck/video.json")) {
-        // {"*":"/pfad"} → der zweite String in Anführungszeichen
+        // {"*":"/path"} → the second quoted string
         if let Some(p) = s.split('"').nth(3) {
             return Some(PathBuf::from(p));
         }
@@ -94,7 +94,7 @@ fn apply(msg: &'static str, item: &Item) {
     });
 }
 
-// ── Vorschaubilder ────────────────────────────────────────────────────────────
+// ── Thumbnails ────────────────────────────────────────────────────────────────
 
 fn video_filter(w: u32, h: u32) -> String {
     format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
@@ -146,7 +146,7 @@ fn make_thumb(item: &Item, w: u32, h: u32, cache: &Path) -> Option<Vec<u32>> {
     Some(px)
 }
 
-// ── Live-Vorschau (ffmpeg dekodiert in Kartengröße, Endlosschleife) ──────────
+// ── Live preview (ffmpeg decodes at card size, looping forever) ──────────────
 
 struct Player {
     child: Child,
@@ -186,7 +186,7 @@ impl Drop for Player {
     }
 }
 
-// ── Zeichnen (Puffer in vormultipliziertem ARGB) ─────────────────────────────
+// ── Drawing (buffer in premultiplied ARGB) ───────────────────────────────────
 
 struct Canvas {
     w: i32,
@@ -210,7 +210,7 @@ impl Rect {
 
 #[inline]
 fn blend(dst: &mut u32, src: u32, a: u32) {
-    // src deckend (Alpha 255), a = 0..=255
+    // src is opaque (alpha 255), a = 0..=255
     let inv = 255 - a;
     let ch = |s: u32, d: u32, sh: u32| (((s >> sh & 255) * a + (d >> sh & 255) * inv) / 255) << sh;
     *dst = ch(src, *dst, 24) | ch(src, *dst, 16) | ch(src, *dst, 8) | ch(src, *dst, 0);
@@ -222,7 +222,7 @@ fn dim(c: u32, f: u32) -> u32 {
     0xff00_0000 | ch(16) | ch(8) | ch(0)
 }
 
-// Abdeckung einer abgerundeten Ecke (Kantenglättung) für Pixel (lx, ly) in einem w×h-Rechteck mit Radius r.
+// Coverage of a rounded corner (anti-aliased) for pixel (lx, ly) in a w×h rectangle with radius r.
 #[inline]
 fn corner(lx: f32, ly: f32, w: f32, h: f32, r: f32) -> f32 {
     let cx = if lx < r { r } else if lx > w - r { w - r } else { return 1.0 };
@@ -232,8 +232,8 @@ fn corner(lx: f32, ly: f32, w: f32, h: f32, r: f32) -> f32 {
 }
 
 impl Canvas {
-    // src (sw×sh) skaliert nach r, abgerundet, abgedunkelt (shade 0..255), mit Deckkraft alpha (0..1).
-    // src = None: Platzhalter-Fläche.
+    // Draws src (sw×sh) scaled into r, with rounded corners, darkened (shade 0..255), at opacity alpha (0..1).
+    // src = None: placeholder fill.
     fn card(&mut self, src: Option<(&[u32], i32, i32)>, r: Rect, radius: f32, shade: u32, alpha: f32) {
         let x0 = r.x.max(0);
         let x1 = (r.x + r.w).min(self.w);
@@ -250,7 +250,7 @@ impl Canvas {
             let ly = (y - r.y) as f32 + 0.5;
             let row = (y * self.w) as usize;
             let srow = src.map(|(_, sw, sh)| ((y - r.y) as i64 * sh as i64 / r.h as i64) as usize * sw as usize);
-            // schneller Pfad: deckende Zeile ohne Ecken → nur kopieren
+            // fast path: opaque row without corners → plain copy
             if let (Some((s, sw, _)), Some(sr), true) = (src, srow, alpha >= 0.999 && shade >= 255 && ly > radius && ly < r.h as f32 - radius) {
                 let dst = &mut self.px[row + x0 as usize..row + x1 as usize];
                 if sw == r.w {
@@ -344,7 +344,7 @@ fn present<C: Connection>(conn: &C, win: Window, gc: Gcontext, cv: &Canvas, r: R
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let home = PathBuf::from(env::var_os("HOME").ok_or("HOME fehlt")?);
+    let home = PathBuf::from(env::var_os("HOME").ok_or("HOME is not set")?);
     let mut dirs: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
     if dirs.is_empty() {
         dirs.push(home.join("Pictures/Wallpapers"));
@@ -354,7 +354,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scan(d, 3, &mut items);
     }
     if items.is_empty() {
-        eprintln!("wallswitch: keine Wallpaper in {:?}", dirs);
+        eprintln!("wallswitch: no wallpapers found in {:?}", dirs);
         std::process::exit(1);
     }
     items.sort_by_key(|i| i.path.file_name().map(|n| n.to_string_lossy().to_lowercase()));
@@ -363,7 +363,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut sel = current.unwrap_or(0);
     let mut pos = sel as f32;
 
-    // Fenster: rahmenlos (override-redirect) über dem Monitor mit dem Mauszeiger, 32 Bit für Transparenz
+    // Window: borderless (override-redirect) over the monitor under the pointer, 32-bit for transparency
     let (conn, screen_num) = x11rb::connect(None)?;
     let screen = &conn.setup().roots[screen_num];
     let root = screen.root;
@@ -380,7 +380,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|d| d.depth == 32)
         .flat_map(|d| d.visuals.iter())
         .find(|v| v.class == VisualClass::TRUE_COLOR)
-        .ok_or("kein 32-Bit-Visual")?
+        .ok_or("no 32-bit visual")?
         .visual_id;
     let cmap = conn.generate_id()?;
     conn.create_colormap(ColormapAlloc::NONE, cmap, root, visual)?;
@@ -410,7 +410,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     conn.map_window(win)?;
     conn.flush()?;
 
-    // Tastatur + Maus greifen (wie rofi); der WM kann kurz noch selbst einen Grab halten
+    // Grab keyboard + pointer (like rofi); the WM may still hold a grab for a moment
     let mut grabbed = false;
     for _ in 0..100 {
         let k = conn.grab_keyboard(true, win, x11rb::CURRENT_TIME, GrabMode::ASYNC, GrabMode::ASYNC)?.reply()?;
@@ -421,7 +421,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         thread::sleep(Duration::from_millis(10));
     }
     if !grabbed {
-        return Err("Tastatur konnte nicht gegriffen werden".into());
+        return Err("could not grab the keyboard".into());
     }
     for _ in 0..100 {
         let p = conn
@@ -436,17 +436,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let km = conn.get_keyboard_mapping(min_kc, conn.setup().max_keycode - min_kc + 1)?.reply()?;
     let keysym = |kc: u8| km.keysyms.get((kc - min_kc) as usize * km.keysyms_per_keycode as usize).copied().unwrap_or(0);
 
-    // Kartengröße: halbe Monitorbreite, 16:9
+    // Card size: half the monitor width (80 % on portrait monitors), 16:9
     let cw = (mw as f32 * if mw < mh { 0.8 } else { 0.5 }).min(mh as f32 * 0.5 * 16.0 / 9.0).round() as i32;
     let ch = (cw as f32 * 9.0 / 16.0).round() as i32;
 
-    // Vorschaubilder im Hintergrund laden (mit Cache)
+    // Load thumbnails in the background (cached)
     let cache = env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or(home.join(".cache")).join("wallswitch");
     let _ = fs::create_dir_all(&cache);
     let items = Arc::new(items);
     let mut thumbs: Vec<Option<Vec<u32>>> = vec![None; items.len()];
     let (tx, rx) = mpsc::channel();
-    // Reihenfolge: vom ausgewählten aus nach außen, damit das Sichtbare zuerst kommt
+    // Order: outward from the selection, so the visible ones load first
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_by_key(|&i| (i as i64 - sel as i64).abs());
     let order = Arc::new(order);
@@ -482,13 +482,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let n = items.len();
 
     'main: loop {
-        // Eingaben
+        // Input
         while let Some(ev) = conn.poll_for_event()? {
             match ev {
                 Event::Expose(_) => dirty = true,
                 Event::KeyPress(e) => match keysym(e.detail) {
                     0xff1b | 0x71 => break 'main,                                // Esc, q
-                    0x20 => {                                                    // Leertaste
+                    0x20 => {                                                    // Space
                         apply(msg, &items[sel]);
                         current = Some(sel);
                         dirty = true;
@@ -497,10 +497,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         apply(msg, &items[sel]);
                         break 'main;
                     }
-                    0xff51 | 0xff52 | 0xff55 => sel = sel.saturating_sub(1),     // ← ↑ Bild↑
-                    0xff53 | 0xff54 | 0xff56 => sel = (sel + 1).min(n - 1),      // → ↓ Bild↓
-                    0xff50 => sel = 0,                                           // Pos1
-                    0xff57 => sel = n - 1,                                       // Ende
+                    0xff51 | 0xff52 | 0xff55 => sel = sel.saturating_sub(1),     // ← ↑ PgUp
+                    0xff53 | 0xff54 | 0xff56 => sel = (sel + 1).min(n - 1),      // → ↓ PgDn
+                    0xff50 => sel = 0,                                           // Home
+                    0xff57 => sel = n - 1,                                       // End
                     _ => {}
                 },
                 Event::ButtonPress(e) => match e.detail {
@@ -522,13 +522,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        // neue Vorschaubilder
+        // new thumbnails
         while let Ok((i, t)) = rx.try_recv() {
             thumbs[i] = Some(t);
             dirty = true;
         }
 
-        // Animation: pos gleitet zu sel
+        // Animation: pos glides towards sel
         let now = Instant::now();
         let dt = (now - last).as_secs_f32();
         last = now;
@@ -542,7 +542,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dirty = true;
         }
 
-        // Live-Vorschau für das ausgewählte Video, sobald die Auswahl steht
+        // Live preview for the selected video once the selection has settled
         if player.as_ref().is_some_and(|(i, _)| *i != sel) {
             player = None;
             dirty = true;
@@ -562,7 +562,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         if dirty || frame_dirty {
             let frame = player.as_ref().map(|(_, p)| p.frame.lock().unwrap().1.clone()).filter(|f| !f.is_empty());
-            // nur ein neuer Videoframe: bloß die ausgewählte Karte neu zeichnen (sie überlappt in Ruhe nichts)
+            // only a new video frame: redraw just the selected card (at rest it overlaps nothing)
             let partial = !dirty;
             if !partial {
                 cv.px.fill(BG);
@@ -570,7 +570,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let cx = mw / 2;
             let cy = (mh as f32 * 0.46) as i32;
-            // vom äußersten zum ausgewählten zeichnen, damit es oben liegt
+            // draw from the outermost to the selected card so it ends up on top
             let lo = (pos.floor() as i64 - 4).max(0) as usize;
             let hi = ((pos.ceil() as i64 + 4) as usize).min(n - 1);
             let mut idx: Vec<usize> = (lo..=hi).collect();
@@ -629,7 +629,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let name = name.strip_suffix(".1920x1080").unwrap_or(&name);
                 let ty = cy + ch / 2 + 44;
                 cv.text(font, 24.0, name, cx, ty, 0xffffffff, 0.95);
-                let info = format!("{} / {}{}", sel + 1, n, if current == Some(sel) { "  ·  aktiv" } else { "" });
+                let info = format!("{} / {}{}", sel + 1, n, if current == Some(sel) { "  ·  active" } else { "" });
                 cv.text(font, 16.0, &info, cx, ty + 28, 0xffffffff, 0.55);
             }
             if dirty {
