@@ -1,0 +1,13 @@
+[package]
+name = "wallswitch"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+x11rb = { version = "0.13", features = ["randr"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+ab_glyph = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
