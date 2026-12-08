@@ -1,44 +1,44 @@
 # wallswitch
 
-Minimalistischer Wallpaper-Wechsler für X11, in Rust.
+A minimalist wallpaper switcher for X11, written in Rust.
 
-Beim Start erscheint über dem Monitor mit dem Mauszeiger ein abgedunkeltes Overlay mit allen Wallpapern als Karussell, Bilder und Videos (Live-Wallpaper) gemischt. Das ausgewählte Video spielt direkt in der Karte als Live-Vorschau.
+On launch it opens a dimmed overlay on the monitor under the mouse pointer and shows all your wallpapers as a carousel: still images and videos (live wallpapers) mixed together. When a video is selected, it plays right inside its card as a live preview.
 
-| Eingabe | Aktion |
+| Input | Action |
 |---|---|
-| Mausrad / Pfeiltasten | auswählen |
-| Leertaste / Klick auf die Karte | Wallpaper setzen (Fenster bleibt offen) |
-| Enter | setzen und schließen |
-| Esc / q / Rechtsklick | schließen |
+| Mouse wheel / arrow keys | select |
+| Space / click on the selected card | set wallpaper (window stays open) |
+| Enter | set and close |
+| Esc / q / right click | close |
 
-## Bauen
+## Building
 
 ```sh
 cargo build --release
 install -m755 target/release/wallswitch ~/.local/bin/
 ```
 
-Laufzeit-Abhängigkeiten: `ffmpeg` (Video-Vorschau und -Thumbnails), `fc-match` (Schrift), ein Compositor für die Transparenz.
+Runtime dependencies: `ffmpeg` (video previews and thumbnails), `fc-match` (font lookup), and a compositor for transparency.
 
-## Benutzung
-
-```sh
-wallswitch                      # ~/Pictures/Wallpapers
-wallswitch ~/Bilder/Walls ...   # eigene Ordner (bis 3 Ebenen tief)
-```
-
-Unterstützt: jpg, jpeg, png, webp, mp4, webm, mkv, mov. Vorschaubilder werden in `~/.cache/wallswitch` zwischengespeichert.
-
-## Setzen
-
-Gesetzt wird über [Noctalia](https://github.com/noctalia-dev/noctalia-shell)/[Xoctalia](https://github.com/yanexxbat/xoctalia) und das Plugin Wallpaper Deck:
+## Usage
 
 ```sh
-noctalia msg plugin ishan0121/wallpaper-deck:service all apply <datei>
+wallswitch                       # ~/Pictures/Wallpapers
+wallswitch ~/walls ~/more-walls  # custom folders (scanned up to 3 levels deep)
 ```
 
-Klappt das nicht, wird bei Bildern `noctalia msg wallpaper-set <datei>` genommen. Wer etwas anderes nutzt, passt `apply()` in `src/main.rs` an.
+Supported formats: jpg, jpeg, png, webp, mp4, webm, mkv, mov. Thumbnails are cached in `~/.cache/wallswitch`.
 
-## Lizenz
+## Setting the wallpaper
 
-GPL-3.0-or-later, siehe [LICENSE](LICENSE).
+Wallpapers are applied through [Noctalia](https://github.com/noctalia-dev/noctalia-shell)/[Xoctalia](https://github.com/yanexxbat/xoctalia) and its Wallpaper Deck plugin:
+
+```sh
+noctalia msg plugin ishan0121/wallpaper-deck:service all apply <file>
+```
+
+If that fails, images fall back to `noctalia msg wallpaper-set <file>`. If you use something else, adjust `apply()` in `src/main.rs`.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE).
